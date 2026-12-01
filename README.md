@@ -152,6 +152,42 @@ arguments of relative paths *within* that submodule to also check nested submodu
 ensures that each of oxen-encoding, oxen-logging, oxen-logging/fmt, and oxen-logging/spdlog are up
 to date.
 
+## Checking for Apple weak imports
+
+On Apple platforms a function that the SDK declares as newer than the deployment target is weakly
+imported: the code links, and the function is null, crashing whatever calls it, on an older OS.
+Nothing at compile or link time objects, and configure checks cannot see availability, so libraries
+end up calling such functions unconditionally (`pipe2` in libevent crashed every iOS device older
+than 27 at its first event loop).
+
+`sessiondep_check_weak_imports()` creates a target that lists what the given archives weakly import,
+with `nm`, and fails on anything not known to be guarded.  The archive worth checking is the one you
+ship: a project that merges its dependencies into a single static library should check that, since
+it also contains code that session-deps never built.
+
+    sessiondep_check_weak_imports(check-weak-imports
+        ARCHIVES ${CMAKE_CURRENT_BINARY_DIR}/libmything.a
+        DEPENDS mything-bundle)
+    add_dependencies(mything-test check-weak-imports)
+
+- The first argument names the target to create.
+- `ARCHIVES` takes static library targets, built or imported, or archive paths.  A target is
+  depended on automatically; a path produced by something cmake only knows as a custom target (an
+  archive-merging step, say) needs that target named in `DEPENDS`.
+- `ALLOW` takes entries `archive:member:symbol`, each a regular expression that must match in full:
+  the archive's file name without its extension, the object file inside it, and the Mach-O symbol
+  name, leading underscore included.  An entry is for a symbol whose every call is behind
+  `__builtin_available`, which weakly imports it all the same, and is scoped so that the same
+  function called unguarded from elsewhere still fails.  In a merged archive the archive name is the
+  same for everything, so scope by member there.  An entry that matches nothing is reported, since
+  it is either stale or a typo.  Allowances that are facts about the SDK itself (the null check
+  inside its own `FD_SET`) are built in and need not be repeated.
+
+The target is not built by default: make it a dependency of whatever your build or CI already runs.
+It only does anything on Apple, and is an empty target elsewhere, so that dependency needs no
+platform check of its own.  It can only find something when the deployment target is older than
+the SDK.
+
 ## Adding new builds
 
 Static package builds go into deps/PKG.cmake, where PKG is the pkg-config name, and generally should

@@ -61,7 +61,7 @@ def cmake_args(opts):
 # `checks` are test/'s targets that inspect the archives rather than link deps-test: check-pic links
 # each into a shared object, which is where they all end up and which deps-test, an executable,
 # cannot show, and exists only where the target is ELF; check-weak-imports fails on a function newer
-# than the deployment target, and exists only on Apple.
+# than the deployment target, and does nothing except on Apple.
 def build_commands(cmake, jobs, run_test, checks):
     opts = dict(default_cmake)
     opts.update(cmake)

@@ -165,30 +165,6 @@ endif()
 # every iOS < 27 device at the first event loop.  Nothing at build or link time objects, so list
 # what every archive weakly imports and fail on anything not known to be guarded.
 #
-# A weak import looks the same whether or not its call is behind __builtin_available, so an
-# allowlisted symbol is trusted only in the archives named for it: the same function called
-# unguarded from another library still fails.  Entries are archive:symbol regular expressions.
-#
-# Not built by default; CI runs it after the build.  It finds nothing when the deployment target is
-# the SDK's own version.
-if(APPLE)
-    set(weak_import_allowed
-        # The SDK's own FD_SET checks this for null before calling it.
-        ".*:___darwin_check_fd_set_overflow"
-    )
-
-    set(weak_import_archives)
-    foreach(archive IN LISTS dep_archives)
-        get_target_property(location ${archive} IMPORTED_LOCATION)
-        list(APPEND weak_import_archives "${location}")
-    endforeach()
-
-    add_custom_target(check-weak-imports
-        COMMAND ${CMAKE_COMMAND} "-DNM=${CMAKE_NM}" "-DARCHIVES=${weak_import_archives}"
-            "-DALLOWED=${weak_import_allowed}" -P ${CMAKE_CURRENT_LIST_DIR}/check-weak-imports.cmake
-        VERBATIM)
-    add_dependencies(check-weak-imports ${dep_archives})
-
-    list(LENGTH dep_archives weak_import_count)
-    message(STATUS "session-deps test: check-weak-imports covers ${weak_import_count} archives")
-endif()
+# Not built by default; CI runs it after the build, and it does nothing off Apple.  It finds nothing
+# when the deployment target is the SDK's own version.
+sessiondep_check_weak_imports(check-weak-imports ARCHIVES ${dep_archives})

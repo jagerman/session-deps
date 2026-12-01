@@ -23,7 +23,8 @@ in a copy with a stale version silently does nothing.
 
 | path | what |
 | --- | --- |
-| `Deps.cmake` | entry point; `session_dep()`, the system-vs-static decision, version handshake |
+| `Deps.cmake` | entry point; `session_dep()`, the system-vs-static decision, version handshake, and the functions consumers call |
+| `check-weak-imports.cmake` | the `-P` script behind `sessiondep_check_weak_imports()`, with the SDK's own allowances |
 | `deps/StaticBuild.cmake` | shared machinery: toolchain flags, the `sessiondep_*` functions |
 | `deps/PKG.cmake` | one recipe per package, named for its pkg-config module |
 | `deps/patches/` | patches applied to upstream sources |
@@ -190,6 +191,16 @@ for the target, and the only one that makes callers use its replacement.  Meson'
 `cc.has_function(f)` is just as blind and has no cache variable to preset, so glib's `pipe2` is
 patched off its function list on Apple.  `check-weak-imports` finds the next one.
 
+**`sessiondep_check_weak_imports()` is called by consumers, not just by `test/`.**  It lives in
+`Deps.cmake` because that is all a consumer is guaranteed to have loaded (`StaticBuild.cmake` comes
+in only with a static build), and its script is found relative to the copy that defined it, so the
+highest-versioned copy's script runs.  A consumer checks what it ships, which can be one archive
+merged from many (libsession's `libsession-util.a`), where only the member says which library an
+object came from: that is why allowlist entries carry a member field.  Changing the entry format,
+or what the function creates, breaks consumers' calls.  An
+allowance that is a fact about the SDK belongs in the script's `sdk_allowed`, which every caller
+gets; one about a particular library belongs to the caller that ships it.
+
 **`deps/sqlite3.cmake` is an alias** that bundles `sqlite3mc`; there is no separate stock sqlite3
 build.
 
@@ -222,8 +233,9 @@ x86_64) and iOS (device, simulator).  Each builds `test/` and runs `deps-test` w
 execute it: natively, or under wine for mingw.  The Android and iOS workflows only build.  The ELF
 ones, Linux and Android, also build `check-pic`, which links each archive whole into a shared object
 of its own: everything here ends up inside one, and `deps-test` is an executable.  The Apple ones
-build `check-weak-imports`, which fails on any weak import not on its allowlist in
-`test/CMakeLists.txt`: a function newer than the deployment target, which the iOS workflows (target
-13) can find and the macOS ones, built for the SDK's own version, cannot.
+build `check-weak-imports`, which fails on any weak import the SDK's allowances in
+`check-weak-imports.cmake` do not cover (the test adds none of its own): a function newer than the
+deployment target, which the iOS workflows (target 13) can find and the macOS ones, built for the
+SDK's own version, cannot.
 
 The arm builders run out of memory above 4 concurrent compiles, so those workflows pass `jobs = 4`.

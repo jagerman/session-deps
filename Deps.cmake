@@ -9,7 +9,7 @@ include_guard(GLOBAL)
 # If different versions of this script gets loaded from different places we want to defer to the
 # functions set in the most recent version as it may have fixes or new deps in it that an older
 # version is missing, and so we let later versions overwrite the functions of earlier versions.
-set(session_deps_version 1.41)
+set(session_deps_version 1.42)
 
 get_property(_sdep_loaded_version GLOBAL PROPERTY _sdep_loaded_version)
 
@@ -281,6 +281,59 @@ function(check_submodule relative_path)
         check_submodule("${submod}" WORKING_DIRECTORY "${arg_WORKING_DIRECTORY}/${relative_path}")
     endforeach()
 endfunction ()
+
+
+# Creates target `name`, which on Apple fails if any of the ARCHIVES weakly imports a symbol that
+# neither the SDK nor ALLOW accounts for; see "Checking for Apple weak imports" in README.md.
+#
+#     sessiondep_check_weak_imports(name ARCHIVES item... [ALLOW archive:member:symbol...]
+#                                   [DEPENDS target...])
+#
+# Each ARCHIVES item is a static library target, built or imported, or the path of an archive; a
+# path built by something cmake knows only as a custom target needs that target in DEPENDS.
+#
+# Elsewhere the target exists and does nothing, so that a caller can depend on it unconditionally.
+function(sessiondep_check_weak_imports name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "ARCHIVES;ALLOW;DEPENDS")
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "sessiondep_check_weak_imports(${name}): unexpected arguments ${arg_UNPARSED_ARGUMENTS}")
+    endif()
+    if(NOT arg_ARCHIVES)
+        message(FATAL_ERROR "sessiondep_check_weak_imports(${name}): no ARCHIVES given")
+    endif()
+
+    set(archives)
+    set(depends ${arg_DEPENDS})
+    foreach(item IN LISTS arg_ARCHIVES)
+        if(TARGET "${item}")
+            get_target_property(type "${item}" TYPE)
+            if(NOT type STREQUAL "STATIC_LIBRARY")
+                message(FATAL_ERROR "sessiondep_check_weak_imports(${name}): ${item} is not a static library (its type is ${type}); give the path of its archive, and the target that builds it in DEPENDS")
+            endif()
+            list(APPEND archives "$<TARGET_FILE:${item}>")
+            list(APPEND depends "${item}")
+        else()
+            list(APPEND archives "${item}")
+        endif()
+    endforeach()
+
+    if(NOT APPLE)
+        add_custom_target(${name})
+        return()
+    endif()
+
+    if(NOT CMAKE_NM)
+        message(FATAL_ERROR "sessiondep_check_weak_imports(${name}): no nm found (CMAKE_NM)")
+    endif()
+
+    add_custom_target(${name}
+        COMMAND ${CMAKE_COMMAND} "-DNM=${CMAKE_NM}" "-DARCHIVES=${archives}" "-DALLOWED=${arg_ALLOW}"
+            -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/check-weak-imports.cmake"
+        VERBATIM)
+    if(depends)
+        add_dependencies(${name} ${depends})
+    endif()
+endfunction()
 
 
 set(SESSIONDEPS_CMAKE_MODS ${CMAKE_BINARY_DIR}/mod-overrides CACHE PATH "Path where sessiondep_find_package_override writes cmake override files")
