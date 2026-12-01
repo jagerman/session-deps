@@ -122,9 +122,6 @@
 #ifdef HAVE_DEP_QRCODEGENCPP
 #include <qrcodegen.hpp>
 #endif
-#ifdef HAVE_DEP_SIMDUTF
-#include <simdutf.h>
-#endif
 #ifdef HAVE_DEP_SPNG
 #include <spng.h>
 #endif
@@ -346,12 +343,6 @@ int main() {
 #ifdef HAVE_DEP_QRCODEGENCPP
     auto qr = qrcodegen::QrCode::encodeText("session", qrcodegen::QrCode::Ecc::LOW);
     std::printf("qrcodegencpp: %d modules\n", qr.getSize());
-#endif
-#ifdef HAVE_DEP_SIMDUTF
-    const auto simdutf_name = simdutf::get_active_implementation()->name();
-    std::printf("simdutf: %.*s, validate_utf8 %s\n",
-                static_cast<int>(simdutf_name.size()), simdutf_name.data(),
-                simdutf::validate_utf8("session", 7) ? "ok" : "failed");
 #endif
 #ifdef HAVE_DEP_SPNG
     std::printf("spng: %s\n", spng_version_string());
