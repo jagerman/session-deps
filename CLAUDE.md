@@ -80,6 +80,11 @@ to the `foreach` promotion list when introducing one.
 `DEFAULT_CMAKE` followed by `-D` options, or `DEFAULT_MESON` followed by `-D` options.  The latter
 two also supply the build and install commands, and build out-of-source.
 
+A sub-cmake takes no `CFLAGS`, so `DEFAULT_CMAKE` forwards what it needs from them as
+`CMAKE_C_FLAGS` and `CMAKE_CXX_FLAGS`: the C++ stdlib, and on Apple
+`-Werror=unguarded-availability-new`.  A recipe that passes its own `-DCMAKE_CXX_FLAGS` replaces
+that, and has to start from `sessiondeps_cmake_cxxflags` (libheif does).
+
 `DEFAULT_MESON` pins `--libdir=lib`, because meson otherwise honours the distro's multiarch layout
 and installs to `lib/x86_64-linux-gnu`, where `sessiondep_static_target()` does not look.  It also
 passes `--wrap-mode=nodownload`: left alone, meson resolves a missing dependency by fetching it from

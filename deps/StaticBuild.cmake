@@ -282,6 +282,7 @@ if(SESSIONDEPS_LTO)
     set(deps_CFLAGS "${deps_CFLAGS} -flto")
 endif()
 
+set(deps_apple_availability_flags)
 if(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET)
     # Use the SDK-appropriate deployment-target flag: on iOS/simulator/etc. SDK_NAME is set (e.g.
     # "iphonesimulator" -> -miphonesimulator-version-min), otherwise fall back to macOS.  Passing
@@ -299,10 +300,10 @@ if(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET)
     # A call to a function newer than the deployment target, outside __builtin_available, is null on
     # the older OS.  Clang already warns about it, but in a dependency's build output nobody reads,
     # so make it an error.  Configure checks that include the SDK's headers then see such a function
-    # as missing, which is the right answer.  CMake-based deps do not take deps_CFLAGS, so for them
-    # check-weak-imports in test/ is the only check.
-    set(deps_CFLAGS "${deps_CFLAGS} -Werror=unguarded-availability-new")
-    set(deps_CXXFLAGS "${deps_CXXFLAGS} -Werror=unguarded-availability-new")
+    # as missing, which is the right answer.  CMake-based deps get it in CMAKE_<LANG>_FLAGS, below.
+    set(deps_apple_availability_flags "-Werror=unguarded-availability-new")
+    set(deps_CFLAGS "${deps_CFLAGS} ${deps_apple_availability_flags}")
+    set(deps_CXXFLAGS "${deps_CXXFLAGS} ${deps_apple_availability_flags}")
 endif()
 
 # Fold the Apple -arch/-isysroot flags into the base compile flags so that *every* dependency picks
@@ -334,8 +335,18 @@ endif()
 if(CMAKE_CXX_COMPILER_LAUNCHER)
     list(APPEND deps_cmake_toolchain_args "-DCMAKE_CXX_COMPILER_LAUNCHER=${CMAKE_CXX_COMPILER_LAUNCHER}")
 endif()
-if(deps_cxx_stdlib)
-    list(APPEND deps_cmake_toolchain_args "-DCMAKE_CXX_FLAGS=${deps_cxx_stdlib}")
+
+# They take compile flags from CMAKE_<LANG>_FLAGS rather than deps_CFLAGS, and need only the ones
+# cmake has no setting of its own for: the C++ stdlib, and on Apple, unguarded availability as an
+# error.  A recipe that passes its own CMAKE_CXX_FLAGS replaces these, so it has to restate
+# sessiondeps_cmake_cxxflags (see libheif).
+string(STRIP "${deps_apple_availability_flags}" deps_cmake_cflags)
+string(STRIP "${deps_cxx_stdlib} ${deps_apple_availability_flags}" deps_cmake_cxxflags)
+if(deps_cmake_cflags)
+    list(APPEND deps_cmake_toolchain_args "-DCMAKE_C_FLAGS=${deps_cmake_cflags}")
+endif()
+if(deps_cmake_cxxflags)
+    list(APPEND deps_cmake_toolchain_args "-DCMAKE_CXX_FLAGS=${deps_cmake_cxxflags}")
 endif()
 
 # CMake-based dependencies need the cross toolchain, not just the compiler binary.  A cross
@@ -577,8 +588,8 @@ endif()
 # Promote any variables set above as `deps_whatever` to a cache variable `sessiondeps_whatever` so
 # that the functions below and build scripts can reference them:
 foreach(var IN ITEMS
-        cc cxx CFLAGS CXXFLAGS cxx_stdlib ldflags make patch cross_host raw_cross_host cross_rc
-        android_machine cmake_osx_args cmake_toolchain_args
+        cc cxx CFLAGS CXXFLAGS ldflags make patch cross_host raw_cross_host cross_rc
+        android_machine cmake_osx_args cmake_toolchain_args cmake_cxxflags
         meson ninja meson_missing meson_cross pkg_config_libdir pkg_config_env cpu_family need_libintl
         need_libiconv)
     if(DEFINED deps_${var})

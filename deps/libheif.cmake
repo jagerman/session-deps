@@ -18,9 +18,9 @@ if(LIBHEIF_WITH_LIBDE265)
     # libheif's own libde265 decoder includes de265.h, which declares the API dllimport on Windows
     # unless told the library is static; libde265.pc says so in Cflags.private, and libheif's finder
     # never applies it.  This replaces the CMAKE_CXX_FLAGS the toolchain arguments forward, so it
-    # restates their stdlib selection.
+    # restates them.
     set(libheif_hevc_args -DWITH_LIBDE265=ON
-        "-DCMAKE_CXX_FLAGS=${sessiondeps_cxx_stdlib} -DLIBDE265_STATIC_BUILD")
+        "-DCMAKE_CXX_FLAGS=${sessiondeps_cmake_cxxflags} -DLIBDE265_STATIC_BUILD")
 endif()
 session_dep(dav1d 1.0)
 
