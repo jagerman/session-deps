@@ -1,7 +1,8 @@
 # session-deps
 
 Builds the Session projects' C/C++ dependencies from source, statically, for Linux, Apple platforms
-(macOS and, via `SDK_NAME`, iOS), Windows (mingw-w64 cross) and Android.  Consumed as a submodule: a
+(macOS and, via `SDK_NAME`, iOS), Windows (mingw-w64 cross) and Android.  libsodium, zstd and simdutf
+also build with MSVC, for libsession-util-nodejs; no CI here covers that.  Consumed as a submodule: a
 project includes `Deps.cmake` and asks for what it needs with `session_dep()`, which finds a suitable
 system package or falls back to building one here.
 

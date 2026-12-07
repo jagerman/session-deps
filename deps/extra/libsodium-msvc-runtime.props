@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Imported into libsodium's MSVC project (deps/libsodium.cmake) after its own property sheets, so
+     that its C runtime, which the project fixes per configuration, follows the consuming build's. -->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemDefinitionGroup Condition="'$(SessionDepsRuntimeLibrary)' != ''">
+    <ClCompile>
+      <RuntimeLibrary>$(SessionDepsRuntimeLibrary)</RuntimeLibrary>
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>
