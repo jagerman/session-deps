@@ -74,9 +74,18 @@ endfunction()
 #
 # `PREFIX dir` names where the library was installed, when that is not SESSIONDEPS_DESTDIR.
 function(sessiondep_static_target target ext_target libname)
-    cmake_parse_arguments(PARSE_ARGV 3 arg "" "PREFIX" "")
+    cmake_parse_arguments(PARSE_ARGV 3 arg "" "PREFIX;MSVC_LIBNAME" "")
     if(NOT arg_PREFIX)
         set(arg_PREFIX ${SESSIONDEPS_DESTDIR})
+    endif()
+    # A CMake project built with MSVC names a static library `foo.lib`, not `libfoo.a`.  A recipe
+    # whose project picks some other name there says so with `MSVC_LIBNAME`.
+    if(MSVC)
+        if(arg_MSVC_LIBNAME)
+            set(libname ${arg_MSVC_LIBNAME})
+        elseif(libname MATCHES "^lib(.+)\\.a$")
+            set(libname "${CMAKE_MATCH_1}.lib")
+        endif()
     endif()
     add_library(${target} STATIC IMPORTED GLOBAL)
     add_dependencies(${target} sessiondep_${ext_target}_external)
@@ -349,6 +358,20 @@ if(deps_cmake_cxxflags)
     list(APPEND deps_cmake_toolchain_args "-DCMAKE_CXX_FLAGS=${deps_cmake_cxxflags}")
 endif()
 
+# MSVC compiles each object for one C runtime, and refuses to link C++ objects built for different
+# ones (LNK2038), so the deps have to use the runtime this project asked for rather than their own
+# default.  They are always built as Release, so the setting's $<CONFIG:Debug> part is dropped.
+if(MSVC)
+    if(CMAKE_MSVC_RUNTIME_LIBRARY)
+        string(GENEX_STRIP "${CMAKE_MSVC_RUNTIME_LIBRARY}" deps_msvc_runtime)
+        list(APPEND deps_cmake_toolchain_args
+            "-DCMAKE_POLICY_DEFAULT_CMP0091=NEW"
+            "-DCMAKE_MSVC_RUNTIME_LIBRARY=${deps_msvc_runtime}")
+    else()
+        set(deps_msvc_runtime MultiThreadedDLL)
+    endif()
+endif()
+
 # CMake-based dependencies need the cross toolchain, not just the compiler binary.  A cross
 # compiler invoked without its target builds for the host, and the result is an archive that
 # links against the wrong platform's standard library -- on Android, libstdc++ symbols that do
@@ -591,7 +614,7 @@ foreach(var IN ITEMS
         cc cxx CFLAGS CXXFLAGS ldflags make patch cross_host raw_cross_host cross_rc
         android_machine cmake_osx_args cmake_toolchain_args cmake_cxxflags
         meson ninja meson_missing meson_cross pkg_config_libdir pkg_config_env cpu_family need_libintl
-        need_libiconv)
+        need_libiconv msvc_runtime)
     if(DEFINED deps_${var})
         set(sessiondeps_${var} "${deps_${var}}" CACHE INTERNAL "" FORCE)
     endif()

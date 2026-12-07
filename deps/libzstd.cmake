@@ -12,4 +12,6 @@ sessiondep_build_external(libzstd
       ${SESSIONDEPS_DESTDIR}/include/zstd.h
 )
 
-sessiondep_static_simple(libzstd)
+# zstd names its MSVC static library zstd_static, so that it does not clash with the DLL's import
+# library.
+sessiondep_static_simple(libzstd MSVC_LIBNAME zstd_static.lib)
