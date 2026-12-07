@@ -28,7 +28,10 @@ if(MSVC)
         set(libsodium_platform x64)
     endif()
 
-    # The project pins a toolset (v143), which a newer Visual Studio may not have installed.
+    # libsodium ships one project per Visual Studio release, and vs2022 is its newest.  That project
+    # pins the VS 2022 toolset (v143), which a newer Visual Studio may not have installed, so it is
+    # built with the consumer's toolset instead.  A bump that renames the folder fails the build.
+    set(libsodium_vcxproj builds/msvc/vs2022/libsodium/libsodium.vcxproj)
     set(libsodium_toolset)
     if(CMAKE_VS_PLATFORM_TOOLSET)
         set(libsodium_toolset "/p:PlatformToolset=${CMAKE_VS_PLATFORM_TOOLSET}")
@@ -36,7 +39,7 @@ if(MSVC)
 
     sessiondep_build_external(libsodium
         CONFIGURE_COMMAND ${CMAKE_COMMAND} -E echo_append
-        BUILD_COMMAND ${libsodium_msbuild} builds/msvc/vs2022/libsodium/libsodium.vcxproj /nologo /m
+        BUILD_COMMAND ${libsodium_msbuild} ${libsodium_vcxproj} /nologo /m
           /p:Configuration=ReleaseLIB /p:Platform=${libsodium_platform} ${libsodium_toolset}
           "/p:OutDir=<SOURCE_DIR>/msvc-out/"
           "/p:SessionDepsRuntimeLibrary=${sessiondeps_msvc_runtime}"
