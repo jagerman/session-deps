@@ -1,0 +1,121 @@
+Fix the stream engine aborting with heartbeats on when the receive pipe is full
+
+With heartbeats enabled and an application that does not drain a socket as
+fast as a peer sends, the I/O thread can abort the process with either of:
+
+    Assertion failed: !_io_error (src/stream_engine_base.cpp)
+    Assertion failed: _input_stopped (src/stream_engine_base.cpp)
+
+The first happens when the connection dies while the engine has stopped
+reading because the pipe is full.  The engine is kept alive to deliver what it
+has already decoded, but the heartbeat interval timer keeps firing, and a PING
+among the buffered input still sends a PONG, and both of those write through
+out_event (), which asserts the connection is alive.  The fix cancels the
+timer once _io_error is set and ignores heartbeat commands decoded after it.
+
+The second happens when the stalled engine times out on heartbeats (it cannot
+read the peer's PONGs while it is not reading) and reconnects.  The session
+keeps the pipe, which is still marked as having a stalled writer, so when the
+application reads, write_activated calls restart_input () on the new engine,
+which never stopped reading.  The fix marks the pipe's writer active again
+when the dead engine is detached.
+
+oxen-mq turns heartbeats on for every connection and reconnects outgoing ones,
+so both are reachable by any peer that sends faster than we read.  Upstream
+issues #4364, #4841, #3937 and #4229; present in every release through 4.3.5
+and in master.
+
+This is upstream PR #4959 (https://github.com/zeromq/libzmq/pull/4959),
+unmerged as of 2026-12, without its tests, regenerated against 4.3.5.  Its
+first half is the same fix as our earlier libzmq-no-heartbeat-after-io-error
+patch.  Drop this once a release includes it.
+
+--- a/src/pipe.cpp
++++ b/src/pipe.cpp
+@@ -256,6 +256,12 @@
+         send_activate_read (_peer);
+ }
+ 
++void zmq::pipe_t::reset_out_active ()
++{
++    if (_state == active)
++        _out_active = true;
++}
++
+ void zmq::pipe_t::process_activate_read ()
+ {
+     if (!_in_active && (_state == active || _state == waiting_for_delimiter)) {
+--- a/src/pipe.hpp
++++ b/src/pipe.hpp
+@@ -89,6 +89,10 @@
+     //  Flush the messages downstream.
+     void flush ();
+ 
++    //  Reset outbound active flag when the writer detaches while the pipe
++    //  is kept across reconnection.
++    void reset_out_active ();
++
+     //  Temporarily disconnects the inbound message stream and drops
+     //  all the messages on the fly. Causes 'hiccuped' event to be generated
+     //  in the peer.
+--- a/src/session_base.cpp
++++ b/src/session_base.cpp
+@@ -224,6 +224,11 @@
+     _pipe->rollback ();
+     _pipe->flush ();
+ 
++    //  The detached engine is no longer waiting for write_activated;
++    //  clear stale write-suspended state so a reconnected engine does
++    //  not receive a spurious restart_input().
++    _pipe->reset_out_active ();
++
+     //  Remove any half-read message from the in pipe.
+     while (_incomplete_in) {
+         msg_t msg;
+--- a/src/stream_engine_base.cpp
++++ b/src/stream_engine_base.cpp
+@@ -247,6 +247,10 @@
+     if (_input_stopped) {
+         rm_fd (_handle);
+         _io_error = true;
++        if (_has_heartbeat_timer) {
++            cancel_timer (heartbeat_ivl_timer_id);
++            _has_heartbeat_timer = false;
++        }
+         return true; // TODO or return false in this case too?
+     }
+ 
+--- a/src/stream_engine_base.hpp
++++ b/src/stream_engine_base.hpp
+@@ -98,6 +98,7 @@
+     void reset_pollout () { io_object_t::reset_pollout (_handle); }
+     void set_pollout () { io_object_t::set_pollout (_handle); }
+     void set_pollin () { io_object_t::set_pollin (_handle); }
++    bool io_error () const { return _io_error; }
+     session_base_t *session () { return _session; }
+     socket_base_t *socket () { return _socket; }
+ 
+--- a/src/ws_engine.cpp
++++ b/src/ws_engine.cpp
+@@ -971,6 +971,9 @@
+ 
+ int zmq::ws_engine_t::process_command_message (msg_t *msg_)
+ {
++    if (io_error ())
++        return 0;
++
+     if (msg_->is_ping ()) {
+         _next_msg = static_cast<int (stream_engine_base_t::*) (msg_t *)> (
+           &ws_engine_t::produce_pong_message);
+--- a/src/zmtp_engine.cpp
++++ b/src/zmtp_engine.cpp
+@@ -483,6 +483,9 @@
+ 
+ int zmq::zmtp_engine_t::process_heartbeat_message (msg_t *msg_)
+ {
++    if (io_error ())
++        return 0;
++
+     if (msg_->is_ping ()) {
+         // 16-bit TTL + \4PING == 7
+         const size_t ping_ttl_len = msg_t::ping_cmd_name_size + 2;
