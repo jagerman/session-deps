@@ -20,9 +20,12 @@ sessiondep_build_external(libzmq
     #
     # With heartbeats enabled, a receive pipe left full (the socket owner not draining it) lets a
     # dying or reconnecting connection abort the process on an assertion (libzmq #4364, #3937).
+    #
+    # A PING too short to hold its TTL makes the engine send 16 bytes of heap back to the peer.
     PATCHES
         libzmq-include-new-for-nothrow.patch
         libzmq-heartbeat-full-rcvhwm.patch
+        libzmq-short-ping-oob-read.patch
     CONFIGURE_COMMAND ./configure ${sessiondeps_cross_host} --prefix=${SESSIONDEPS_DESTDIR} --enable-static --disable-shared
       --disable-curve-keygen --enable-curve --disable-drafts --disable-libunwind --with-libsodium
       --without-pgm --without-norm --without-vmci --without-docs --with-pic --disable-Werror --disable-libbsd

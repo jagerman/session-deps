@@ -1,0 +1,30 @@
+Ignore a PING too short to hold its TTL instead of leaking heap to the peer
+
+Any connected peer can send a ZMTP PING command with no body.  The heartbeat
+handler assumes the mandatory 2-byte TTL is present: it reads the TTL from
+past the end of the frame, and the PONG context length, size - 7, underflows
+and is clamped to 16.  So 16 bytes of heap past the end of the frame are
+copied into the PONG and sent back to the peer, repeatably.  With CURVE this
+needs only a completed handshake, which oxen-mq's public listeners allow with
+any keypair.
+
+This is upstream PR #4944 (https://github.com/zeromq/libzmq/pull/4944),
+unmerged as of 2026-12, without its test.  Drop this once a release
+includes it.
+
+--- a/src/zmtp_engine.cpp
++++ b/src/zmtp_engine.cpp
+@@ -489,6 +489,13 @@
+         const size_t ping_max_ctx_len = 16;
+         uint16_t remote_heartbeat_ttl;
+ 
++        //  A valid PING carries the mandatory 2-byte TTL. A shorter frame is
++        //  malformed; without this check the TTL read below is out of bounds
++        //  and msg_->size () - ping_ttl_len underflows, so up to 16 bytes past
++        //  the end of the frame get copied into the PONG and sent to the peer.
++        if (msg_->size () < ping_ttl_len)
++            return 0;
++
+         // Get the remote heartbeat TTL to setup the timer
+         memcpy (&remote_heartbeat_ttl,
+                 static_cast<uint8_t *> (msg_->data ())
